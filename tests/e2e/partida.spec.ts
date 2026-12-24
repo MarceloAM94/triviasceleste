@@ -1,0 +1,129 @@
+import { expect, test, type Page } from '@playwright/test';
+
+const URL = 'http://127.0.0.1:4173';
+
+async function codigoDeSala(admin: Page): Promise<string> {
+  await admin.goto(`${URL}/#/admin`);
+  await admin.getByRole('button', { name: 'Crear sala' }).click();
+  const bloques = admin.locator('.codigo-grande span');
+  await expect(bloques).toHaveCount(6);
+  return (await bloques.allTextContents()).join('');
+}
+
+async function unirse(page: Page, codigo: string, apodo: string, pin?: string) {
+  await page.goto(`${URL}/#/jugar`);
+  await page.locator('#codigo-sala').fill(codigo);
+  await page.locator('#apodo').fill(apodo);
+  if (pin) {
+    await page.getByLabel('Recuperar mi apodo y puntaje con PIN').check();
+    await page.locator('#pin-recuperar').fill(pin);
+  }
+  await page.getByRole('button', { name: 'Unirme a la sala' }).click();
+}
+
+test('flujo completo: lobby, inicio sincronizado, respuesta, resultado y avance automático', async ({
+  browser,
+}) => {
+  const ctxAdmin = await browser.newContext({ viewport: { width: 1280, height: 800 } });
+  const ctxJ1 = await browser.newContext({ viewport: { width: 390, height: 844 } });
+  const ctxJ2 = await browser.newContext({ viewport: { width: 390, height: 844 } });
+  const admin = await ctxAdmin.newPage();
+  const j1 = await ctxJ1.newPage();
+  const j2 = await ctxJ2.newPage();
+
+  const respuestasPregunta: unknown[] = [];
+  admin.on('response', async (res) => {
+    if (/\/rest\/v1\/rpc\/(iniciar_partida|obtener_estado)/.test(res.url()) && res.ok()) {
+      try {
+        respuestasPregunta.push(await res.json());
+      } catch {
+        // respuesta vacía
+      }
+    }
+  });
+
+  const codigo = await codigoDeSala(admin);
+  expect(codigo).toMatch(/^[ABCDEFGHJKMNPQRSTUVWXYZ23456789]{6}$/);
+  await expect(admin.locator('.qr-caja svg')).toBeVisible();
+
+  await unirse(j1, codigo, 'Jorge Soto');
+  await expect(j1.getByText('¡Todo listo, Jorge Soto!')).toBeVisible();
+  const pin = (await j1.locator('.pin-numero').textContent())?.trim() ?? '';
+  expect(pin).toMatch(/^\d{6}$/);
+
+  // Apodo duplicado case-insensitive sin PIN
+  const ctxExtra = await browser.newContext();
+  const extra = await ctxExtra.newPage();
+  await unirse(extra, codigo, '  jorge   soto  ');
+  await expect(extra.getByRole('alert')).toContainText('ya está en la sala');
+  await ctxExtra.close();
+
+  await unirse(j2, codigo, 'Cristal 1955');
+  await expect(admin.getByText('Jorge Soto')).toBeVisible();
+  await expect(admin.getByText('Cristal 1955')).toBeVisible();
+
+  await admin.getByRole('button', { name: '▶ Iniciar partida' }).click();
+  await expect(admin.locator('.pregunta-tarjeta .enunciado')).toBeVisible();
+  await expect(j1.locator('.pregunta-jugador .enunciado')).toBeVisible();
+  await expect(j2.locator('.pregunta-jugador .enunciado')).toBeVisible();
+
+  // Anti-trampas: la clave nunca sale del servidor durante PREGUNTA
+  const estadosPregunta = respuestasPregunta.filter(
+    (e) => (e as Record<string, unknown>)?.estado === 'PREGUNTA',
+  );
+  expect(estadosPregunta.length).toBeGreaterThan(0);
+  for (const estado of estadosPregunta) {
+    expect(estado).not.toHaveProperty('correcta_index');
+    expect(JSON.stringify(estado)).not.toContain('admin_token');
+  }
+
+  await j1.locator('.boton-opcion').first().click();
+  await expect(j1.getByText('Respuesta enviada')).toBeVisible();
+  // bloqueo tras responder
+  await expect(j1.locator('.boton-opcion')).toHaveCount(0);
+
+  // Al ser el último en responder, cierra la ronda de inmediato → pasa a RESULTADO
+  await j2.locator('.boton-opcion').nth(1).click();
+
+  // Cierre por todos respondieron → RESULTADO en los 3 clientes
+  await expect(admin.locator('.respuesta-correcta')).toBeVisible();
+  await expect(j1.locator('.feedback')).toBeVisible();
+  await expect(j2.locator('.feedback')).toBeVisible();
+
+  // Avance automático tras 8 s (sin botones de salto en Admin)
+  await expect(admin.locator('.pregunta-cabecera').getByText('Pregunta 2 de')).toBeVisible({
+    timeout: 15_000,
+  });
+  await expect(j1.locator('.cabecera-pregunta-jugador').getByText('Pregunta 2 /')).toBeVisible({
+    timeout: 15_000,
+  });
+
+  await ctxAdmin.close();
+  await ctxJ1.close();
+  await ctxJ2.close();
+});
+
+test('reclamar identidad con PIN desde otro dispositivo conserva apodo y puntaje', async ({
+  browser,
+}) => {
+  const ctxAdmin = await browser.newContext();
+  const ctxJ1 = await browser.newContext();
+  const ctxReclamo = await browser.newContext();
+  const admin = await ctxAdmin.newPage();
+  const j1 = await ctxJ1.newPage();
+  const reclamo = await ctxReclamo.newPage();
+
+  const codigo = await codigoDeSala(admin);
+  await unirse(j1, codigo, 'Alberto Gallardo');
+  const pin = (await j1.locator('.pin-numero').textContent())?.trim() ?? '';
+  expect(pin).toMatch(/^\d{6}$/);
+
+  await unirse(reclamo, codigo, 'ALBERTO GALLARDO', pin);
+  await expect(reclamo.getByText('¡Todo listo, Alberto Gallardo!')).toBeVisible();
+  await expect(admin.getByText('Alberto Gallardo')).toBeVisible();
+  await expect(admin.locator('.chips-jugadores li')).toHaveCount(1);
+
+  await ctxAdmin.close();
+  await ctxJ1.close();
+  await ctxReclamo.close();
+});
