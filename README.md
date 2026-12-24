@@ -18,9 +18,11 @@ Trivia web multijugador en tiempo real, **100% sobre Sporting Cristal**. SPA est
 
 | Ruta | Descripción |
 | --- | --- |
-| `#/` | Portada (elegir rol) |
-| `#/admin` | Panel del Anfitrión (proyección) |
-| `#/jugar` | Ingreso y vista del jugador (`#/jugar?codigo=XXXXXX` precarga el código del QR) |
+| `/` | Portada (elegir rol) |
+| `/admin` | Panel del Anfitrión (proyección) |
+| `/jugar` | Ingreso y vista del jugador (`/jugar?codigo=XXXXXX` precarga el código del QR) |
+
+El QR apunta a `/jugar?codigo=XXXXXX` (URL limpia sin `#`) y `vercel.json` reescribe `/jugar` y `/admin` a `index.html`. También se admiten las rutas legacy `#/admin` y `#/jugar`.
 
 ## Configuración local
 
@@ -52,7 +54,7 @@ node scripts/db.mjs --file supabase/seed.sql
 
 - Framework preset: **Vite**; Build command `npm run build`; Output directory `dist`.
 - Variables de entorno: `VITE_SUPABASE_URL` y `VITE_SUPABASE_ANON_KEY`.
-- Sin rewrites necesarios: el enrutamiento usa hashes (`#/admin`, `#/jugar`).
+- `vercel.json` ya incluye los rewrites de `/jugar` y `/admin` a `index.html`.
 
 ## Fuentes de las preguntas
 

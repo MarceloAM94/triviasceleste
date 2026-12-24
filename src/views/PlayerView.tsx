@@ -6,6 +6,7 @@ import { PodioFinal } from '../components/PodioFinal';
 import { useSala } from '../hooks/useSala';
 import { useRestante } from '../hooks/useRestante';
 import { codigoError, mensajeError } from '../lib/errores';
+import { codigoDeLink } from '../lib/rutas';
 import { storage } from '../lib/storage';
 import { api } from '../lib/supabase';
 import { msRestantesPregunta, msRestantesResultado, reloj } from '../lib/tiempo';
@@ -26,10 +27,7 @@ function limpiarApodo(valor: string): string {
 
 export function PlayerView() {
   const [sesion, setSesion] = useState<SesionJugador | null>(() => storage.jugador());
-  const [codigo, setCodigo] = useState(() => {
-    const coincidencia = window.location.hash.match(/codigo=([A-Za-z0-9]+)/i);
-    return coincidencia ? coincidencia[1].toUpperCase().slice(0, 6) : '';
-  });
+  const [codigo, setCodigo] = useState(codigoDeLink);
   const [apodo, setApodo] = useState('');
   const [usarPin, setUsarPin] = useState(false);
   const [pin, setPin] = useState('');
@@ -92,7 +90,7 @@ export function PlayerView() {
       setSesion(nuevaSesion);
       setMostrarPin(!resultado.reclamado);
       setRespuestaLocal(null);
-      window.history.replaceState(null, '', '#/jugar');
+      window.history.replaceState(null, '', '/jugar');
     } catch (err) {
       setError(mensajeError(err));
     } finally {

@@ -3,7 +3,7 @@ import { expect, test, type Page } from '@playwright/test';
 const URL = 'http://127.0.0.1:4173';
 
 async function codigoDeSala(admin: Page): Promise<string> {
-  await admin.goto(`${URL}/#/admin`);
+  await admin.goto(`${URL}/admin`);
   await admin.getByRole('button', { name: 'Crear sala' }).click();
   const bloques = admin.locator('.codigo-grande span');
   await expect(bloques).toHaveCount(6);
@@ -11,7 +11,7 @@ async function codigoDeSala(admin: Page): Promise<string> {
 }
 
 async function unirse(page: Page, codigo: string, apodo: string, pin?: string) {
-  await page.goto(`${URL}/#/jugar`);
+  await page.goto(`${URL}/jugar?codigo=${codigo}`);
   await page.locator('#codigo-sala').fill(codigo);
   await page.locator('#apodo').fill(apodo);
   if (pin) {
@@ -45,6 +45,13 @@ test('flujo completo: lobby, inicio sincronizado, respuesta, resultado y avance 
   const codigo = await codigoDeSala(admin);
   expect(codigo).toMatch(/^[ABCDEFGHJKMNPQRSTUVWXYZ23456789]{6}$/);
   await expect(admin.locator('.qr-caja svg')).toBeVisible();
+
+  // El QR codifica /jugar?codigo=XXXXXX (sin '#') y la app precarga el código
+  const ctxQr = await browser.newContext();
+  const qrPage = await ctxQr.newPage();
+  await qrPage.goto(`${URL}/jugar?codigo=${codigo}`);
+  await expect(qrPage.locator('#codigo-sala')).toHaveValue(codigo);
+  await ctxQr.close();
 
   await unirse(j1, codigo, 'Jorge Soto');
   await expect(j1.getByText('¡Todo listo, Jorge Soto!')).toBeVisible();

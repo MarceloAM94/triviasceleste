@@ -7,6 +7,7 @@ import { PodioFinal } from '../components/PodioFinal';
 import { useSala } from '../hooks/useSala';
 import { useRestante } from '../hooks/useRestante';
 import { codigoError, mensajeError } from '../lib/errores';
+import { linkUnion } from '../lib/rutas';
 import { storage } from '../lib/storage';
 import { api } from '../lib/supabase';
 import { msRestantesPregunta, msRestantesResultado, reloj } from '../lib/tiempo';
@@ -89,13 +90,11 @@ export function AdminView() {
     setError(null);
   };
 
-  const linkUnion = sesion
-    ? `${window.location.origin}${window.location.pathname}#/jugar?codigo=${sesion.codigo}`
-    : '';
+  const enlace = sesion ? linkUnion(sesion.codigo) : '';
 
   const copiarEnlace = async () => {
     try {
-      await navigator.clipboard.writeText(linkUnion);
+      await navigator.clipboard.writeText(enlace);
       setCopiado(true);
       window.setTimeout(() => setCopiado(false), 2000);
     } catch {
@@ -231,10 +230,10 @@ export function AdminView() {
                 ))}
               </div>
               <div className="qr-caja">
-                <QRCodeSVG value={linkUnion} size={188} bgColor="#ffffff" fgColor="#062B47" />
+                <QRCodeSVG value={enlace} size={188} bgColor="#ffffff" fgColor="#062B47" />
               </div>
               <p className="ayuda centrada">
-                Escanea el QR o entra en <strong>#/jugar</strong> y escribe el código
+                Escanea el QR o entra en <strong>/jugar</strong> y escribe el código
               </p>
               <button className="boton secundario pequeno" onClick={() => void copiarEnlace()}>
                 {copiado ? '✓ Enlace copiado' : 'Copiar enlace de ingreso'}

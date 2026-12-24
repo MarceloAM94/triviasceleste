@@ -2,15 +2,7 @@ import { useEffect, useState } from 'react';
 import { Emblema } from './components/Emblema';
 import { AdminView } from './views/AdminView';
 import { PlayerView } from './views/PlayerView';
-
-type Ruta = 'inicio' | 'admin' | 'jugar';
-
-function leerRuta(): Ruta {
-  const hash = window.location.hash.replace(/^#\/?/, '').split('?')[0];
-  if (hash === 'admin') return 'admin';
-  if (hash === 'jugar') return 'jugar';
-  return 'inicio';
-}
+import { leerRuta, type Ruta } from './lib/rutas';
 
 export default function App() {
   const [ruta, setRuta] = useState<Ruta>(leerRuta);
@@ -18,7 +10,11 @@ export default function App() {
   useEffect(() => {
     const onChange = () => setRuta(leerRuta());
     window.addEventListener('hashchange', onChange);
-    return () => window.removeEventListener('hashchange', onChange);
+    window.addEventListener('popstate', onChange);
+    return () => {
+      window.removeEventListener('hashchange', onChange);
+      window.removeEventListener('popstate', onChange);
+    };
   }, []);
 
   if (ruta === 'admin') return <AdminView />;
@@ -35,10 +31,10 @@ export default function App() {
           Libertadores 1997 y récords celestes.
         </p>
         <div className="inicio-acciones">
-          <a className="boton primario grande" href="#/jugar">
+          <a className="boton primario grande" href="/jugar">
             Soy jugador
           </a>
-          <a className="boton secundario grande" href="#/admin">
+          <a className="boton secundario grande" href="/admin">
             Soy el Anfitrión
           </a>
         </div>
