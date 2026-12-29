@@ -33,7 +33,11 @@ function assert(cond, msg) {
 
 console.log('1) listar_quizzes');
 const quizzes = await rpc('listar_quizzes');
-assert(quizzes.length === 1 && quizzes[0].total_preguntas === 25, '1 quiz con 25 preguntas');
+assert(quizzes.length === 6, '6 temáticas (quizzes)');
+assert(
+  quizzes.every((q) => q.total_preguntas === 25),
+  'cada temática tiene 25 preguntas (150 en total)',
+);
 
 console.log('2) crear_sala');
 const sala = await rpc('crear_sala', { p_quiz_id: quizzes[0].id });
@@ -41,7 +45,7 @@ assert(/^[ABCDEFGHJKMNPQRSTUVWXYZ23456789]{6}$/.test(sala.codigo), `código vál
 assert(sala.admin_token?.length === 48, 'admin_token de 48 caracteres');
 
 console.log('3) anon NO puede leer tablas directamente');
-for (const tabla of ['preguntas_claves', 'jugadores', 'salas', 'respuestas']) {
+for (const tabla of ['preguntas_claves', 'jugadores', 'salas', 'respuestas', 'sala_preguntas']) {
   const r = await fetch(`${URL_BASE}/rest/v1/${tabla}?select=*&limit=1`, {
     headers: { apikey: ANON, Authorization: `Bearer ${ANON}` },
   });
@@ -158,5 +162,18 @@ await rpc('salir_de_sala', {
 console.log('  → para probar expiración, ejecutar en DB:');
 console.log(`    update public.salas set vacia_desde_at = now() - interval '6 minutes' where codigo = '${salaVieja.codigo}';`);
 console.log(`    select public.obtener_sala_por_codigo('${salaVieja.codigo}'); -- debe fallar con SALA_EXPIRADA`);
+
+console.log('11) selección rotativa de 10 preguntas');
+const salaRot = await rpc('crear_sala', { p_quiz_id: quizzes[0].id });
+await rpc('unirse_a_sala', { p_codigo: salaRot.codigo, p_apodo: 'Rotacion' });
+const inicioRot = await rpc('iniciar_partida', {
+  p_sala_id: salaRot.sala_id,
+  p_admin_token: salaRot.admin_token,
+});
+assert(inicioRot.total_preguntas === 10, 'segunda partida de la temática también tiene 10 preguntas');
+assert(
+  inicioRot.pregunta_id !== inicio.pregunta_id,
+  'la primera pregunta no se repite respecto a la partida anterior de la temática',
+);
 
 console.log('\nOK: verificación completa');

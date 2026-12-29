@@ -2,8 +2,12 @@ import { expect, test, type Page } from '@playwright/test';
 
 const URL = 'http://127.0.0.1:4173';
 
-async function codigoDeSala(admin: Page): Promise<string> {
+async function codigoDeSala(admin: Page, tematica?: string): Promise<string> {
   await admin.goto(`${URL}/admin`);
+  await expect(admin.locator('#quiz-select option')).toHaveCount(6);
+  if (tematica) {
+    await admin.locator('#quiz-select').selectOption({ label: `${tematica} (25 preguntas)` });
+  }
   await admin.getByRole('button', { name: 'Crear sala' }).click();
   const bloques = admin.locator('.codigo-grande span');
   await expect(bloques).toHaveCount(6);
@@ -116,7 +120,7 @@ test('pulsar Salir elimina al jugador del lobby en la vista del Admin', async ({
   const admin = await ctxAdmin.newPage();
   const jugador = await ctxJugador.newPage();
 
-  const codigo = await codigoDeSala(admin);
+  const codigo = await codigoDeSala(admin, 'Partidos Históricos');
   await unirse(jugador, codigo, 'Sale del Lobby');
   await expect(jugador.getByText('¡Todo listo, Sale del Lobby!')).toBeVisible();
   await expect(admin.locator('.chips-jugadores li')).toHaveCount(1);

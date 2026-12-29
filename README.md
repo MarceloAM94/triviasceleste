@@ -6,7 +6,8 @@ Trivia web multijugador en tiempo real, **100% sobre Sporting Cristal**. SPA est
 
 - **Admin (Anfitrión):** crea la sala, muestra código alfanumérico de 6 caracteres sin ambigüedades (sin `0`, `1`, `I`, `O`) + QR, y **solo inicia la partida y proyecta**. No puede saltar preguntas ni finalizar anticipadamente.
 - **Jugadores:** ingresan con código + apodo (letras, números y espacios; 2–16 caracteres; único por sala, sin distinguir mayúsculas), máximo **15 jugadores**.
-- **Partida:** 10 preguntas por sala elegidas de forma estable y pseudoaleatoria entre las 25 verificadas; **20 s** por pregunta; 4 opciones (A–D); una vez respondida, la opción queda bloqueada y se muestra *«Respuesta enviada»*.
+- **Temáticas:** 6 temáticas (`quizzes`) con 25 preguntas cada una (150 en total): Partidos Históricos, Jugadores Memorables, Goles Históricos, Títulos y Campañas, Libertadores / Torneos Internacionales y Adivina el "¿Quién Soy?".
+- **Partida:** 10 preguntas por sala elegidas al azar del pool de 25 de la temática (sin repetir dentro de la partida). Si se juega otra partida consecutiva de la misma temática, se priorizan las 15 preguntas que no salieron en la anterior para no repetirlas de inmediato. **20 s** por pregunta; 4 opciones (A–D); una vez respondida, la opción queda bloqueada y se muestra *«Respuesta enviada»*.
 - **Puntaje (calculado en BD):** si es correcta, `round(500 + (tiempo_restante / 20) * 500)`; si es incorrecta o no responde, `0`.
 - **Cierre de ronda:** al llegar el temporizador a `0` **o** cuando todos responden. `RESULTADO` revela la correcta, el conteo por opción y el ranking acumulado; **avanza automáticamente tras 8 s** (gobernado por la BD).
 - **Cierre final:** podio Top 3 + lista separada del resto de participantes con sus puntajes.
@@ -57,6 +58,6 @@ node scripts/db.mjs --file supabase/seed.sql
 - Variables de entorno: `VITE_SUPABASE_URL` y `VITE_SUPABASE_ANON_KEY`.
 - `vercel.json` ya incluye los rewrites de `/jugar` y `/admin` a `index.html`.
 
-## Fuentes de las preguntas
+## Banco de preguntas
 
-Cada pregunta en `supabase/seed.sql` lleva la URL de su fuente en un comentario (Wikipedia en español de Club Sporting Cristal, Anexo de Palmarés, Final de la Copa Libertadores 1997, Estadio Alberto Gallardo, ESPN y Infobae).
+`supabase/seed.sql` se genera a partir de `banco_de_preguntas_y_especificaci_n_de_seeds_triviasceleste.md`: 6 temáticas × 25 preguntas = 150 preguntas.

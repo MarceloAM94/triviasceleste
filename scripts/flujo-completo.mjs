@@ -73,11 +73,18 @@ while (estado.estado !== 'FINAL' && rondas < 10) {
   assert(estado.estado === 'RESULTADO', `ronda ${rondas}: cierre automático a RESULTADO`);
 
   // Esperar los 8 s de RESULTADO y avanzar (la BD gobierna el avance)
-  let despues = await rpc('avanzar_ronda', { p_sala_id: sala.sala_id });
-  const espera = Math.max(0, Date.parse(estado.resultado_desde_at) + 8000 - Date.now()) + 250;
+  const antesDeTiempo = await rpc('avanzar_ronda', { p_sala_id: sala.sala_id });
+  assert(antesDeTiempo.estado === 'RESULTADO', `ronda ${rondas}: no avanza antes de los 8 s`);
+  const offsetServidor = Date.parse(estado.server_now) - Date.now();
+  const espera =
+    Math.max(0, Date.parse(estado.resultado_desde_at) + 8000 - (Date.now() + offsetServidor)) +
+    300;
   await new Promise((r) => setTimeout(r, espera));
-  estado = await rpc('avanzar_ronda', { p_sala_id: sala.sala_id });
-  void despues;
+  for (let intento = 0; intento < 20; intento++) {
+    estado = await rpc('avanzar_ronda', { p_sala_id: sala.sala_id });
+    if (estado.estado !== 'RESULTADO') break;
+    await new Promise((r) => setTimeout(r, 150));
+  }
 }
 
 assert(estado.estado === 'FINAL', 'avanza automáticamente a FINAL tras la última pregunta');

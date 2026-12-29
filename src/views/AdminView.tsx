@@ -91,6 +91,7 @@ export function AdminView() {
   };
 
   const enlace = sesion ? linkUnion(sesion.codigo) : '';
+  const quizSeleccionado = quizzes.find((q) => q.id === quizId);
 
   const copiarEnlace = async () => {
     try {
@@ -119,7 +120,7 @@ export function AdminView() {
           </p>
 
           <div className="bloque">
-            <label htmlFor="quiz-select">Cuestionario</label>
+            <label htmlFor="quiz-select">Temática</label>
             <select
               id="quiz-select"
               value={quizId}
@@ -127,7 +128,7 @@ export function AdminView() {
               disabled={quizzes.length === 0}
             >
               {quizzes.length === 0 ? (
-                <option value="">Cargando cuestionarios…</option>
+                <option value="">Cargando temáticas…</option>
               ) : (
                 quizzes.map((q) => (
                   <option key={q.id} value={q.id}>
@@ -136,7 +137,9 @@ export function AdminView() {
                 ))
               )}
             </select>
-            {quizzes[0]?.descripcion && <p className="ayuda">{quizzes[0].descripcion}</p>}
+            {quizSeleccionado?.descripcion && (
+              <p className="ayuda">{quizSeleccionado.descripcion}</p>
+            )}
           </div>
 
           {error && <div className="alerta error" role="alert">{error}</div>}
@@ -149,7 +152,8 @@ export function AdminView() {
             {creando ? 'Creando sala…' : 'Crear sala'}
           </button>
           <p className="ayuda centrada">
-            Cada partida elige 10 preguntas de forma aleatoria. Máximo 15 jugadores.
+            Cada partida elige 10 preguntas al azar entre las 25 de la temática, rotando
+            respecto a la partida anterior. Máximo 15 jugadores.
           </p>
         </div>
       </div>

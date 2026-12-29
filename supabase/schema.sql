@@ -1,8 +1,9 @@
 -- =============================================================================
 -- TriviaSCeleste — Schema de Supabase / PostgreSQL (MVP)
 -- Constantes: 20 s por pregunta | Base 500 + Bono 500 | 8 s de RESULTADO
---             máx. 15 jugadores | 10 preguntas por partida | expiración LOBBY 24 h
---             o 5 min sin jugadores dentro (el código de ingreso se anula)
+--             máx. 15 jugadores | 10 preguntas por partida (elegidas al azar del
+--             pool de 25 de cada temática, con rotación respecto a la partida anterior)
+--             | expiración LOBBY 24 h o 5 min sin jugadores dentro (código anulado)
 -- Seguridad: tablas bloqueadas para anon/authenticated, acceso solo por RPC
 --            SECURITY DEFINER; correcta_index y admin_token nunca legibles.
 -- Realtime: Broadcast desde triggers al topic 'sala:<sala_id>' (canal privado).
@@ -117,10 +118,43 @@ create table if not exists public.respuestas (
   unique (sala_id, jugador_id, pregunta_id)
 );
 
+-- Preguntas elegidas (10) para cada sala al iniciar la partida, en orden de juego.
+create table if not exists public.sala_preguntas (
+  sala_id uuid not null references public.salas(id) on delete cascade,
+  orden int not null check (orden between 0 and 9),
+  pregunta_id uuid not null references public.preguntas(id) on delete cascade,
+  primary key (sala_id, orden),
+  unique (sala_id, pregunta_id)
+);
+
 create index if not exists idx_jugadores_sala on public.jugadores (sala_id);
 create index if not exists idx_respuestas_sala_pregunta
   on public.respuestas (sala_id, pregunta_id);
 create index if not exists idx_preguntas_quiz on public.preguntas (quiz_id, orden);
+create index if not exists idx_sala_preguntas_sala on public.sala_preguntas (sala_id);
+create index if not exists idx_sala_preguntas_pregunta on public.sala_preguntas (pregunta_id);
+
+-- Migración idempotente: salas antiguas ya iniciadas sin selección guardada.
+do $$
+declare
+  r record;
+begin
+  for r in
+    select s.id, s.quiz_id
+      from public.salas s
+     where s.estado in ('PREGUNTA', 'RESULTADO', 'FINAL')
+       and not exists (
+         select 1 from public.sala_preguntas sp where sp.sala_id = s.id
+       )
+  loop
+    insert into public.sala_preguntas (sala_id, orden, pregunta_id)
+    select r.id, (row_number() over (order by md5(r.id::text || p.id::text))) - 1, p.id
+      from public.preguntas p
+     where p.quiz_id = r.quiz_id
+     order by md5(r.id::text || p.id::text)
+     limit 10;
+  end loop;
+end $$;
 
 -- -----------------------------------------------------------------------------
 -- Helpers privados
@@ -173,16 +207,67 @@ begin
 end;
 $$;
 
--- Subconjunto estable de 10 preguntas por sala (pseudoaleatorio pero reproducible)
+-- Preguntas elegidas para una sala, en el orden guardado al iniciar la partida.
 create or replace function app_private.preguntas_de_sala(p_sala_id uuid)
 returns setof public.preguntas
 language sql stable set search_path = public, extensions, pg_temp as $$
   select p.*
-  from public.salas s
-  join public.preguntas p on p.quiz_id = s.quiz_id
-  where s.id = p_sala_id
-  order by md5(s.id::text || p.id::text)
-  limit 10;
+  from public.sala_preguntas sp
+  join public.preguntas p on p.id = sp.pregunta_id
+  where sp.sala_id = p_sala_id
+  order by sp.orden;
+$$;
+
+-- Elige 10 preguntas al azar del pool de 25 de la temática de la sala.
+-- Rotación: si hay una partida iniciada anteriormente en la misma temática,
+-- primero se usan las 15 preguntas que no salieron en esa partida (así no se
+-- repite ninguna pregunta de forma inmediata) y luego se completa al azar.
+create or replace function app_private.seleccionar_preguntas_de_sala(p_sala_id uuid)
+returns void language plpgsql volatile
+set search_path = public, extensions, app_private, pg_temp as $$
+declare
+  v_quiz_id uuid;
+  v_anterior uuid;
+begin
+  select quiz_id into v_quiz_id from public.salas where id = p_sala_id;
+  if v_quiz_id is null then return; end if;
+
+  if exists (select 1 from public.sala_preguntas where sala_id = p_sala_id) then
+    return;
+  end if;
+
+  select s.id into v_anterior
+    from public.salas s
+   where s.quiz_id = v_quiz_id
+     and s.id <> p_sala_id
+     and s.iniciada_at is not null
+   order by s.iniciada_at desc
+   limit 1;
+
+  with candidatas as (
+    select p.id,
+           case
+             when v_anterior is not null and exists (
+               select 1 from public.sala_preguntas sp
+                where sp.sala_id = v_anterior
+                  and sp.pregunta_id = p.id
+             ) then 1
+             else 0
+           end as prioridad,
+           random() as azar
+      from public.preguntas p
+     where p.quiz_id = v_quiz_id
+  ),
+  elegidas as (
+    select id,
+           (row_number() over (order by prioridad, azar)) - 1 as orden
+      from candidatas
+     order by prioridad, azar
+     limit 10
+  )
+  insert into public.sala_preguntas (sala_id, orden, pregunta_id)
+  select p_sala_id, orden::int, id from elegidas;
+end;
 $$;
 
 -- Una sala en LOBBY expira si supera las 24 h desde su creación o si lleva
@@ -456,7 +541,7 @@ returns jsonb language sql stable security definer set search_path = public, ext
     'titulo', q.titulo,
     'descripcion', q.descripcion,
     'total_preguntas', (select count(*) from public.preguntas p where p.quiz_id = q.id)
-  ) order by q.created_at, q.titulo), '[]'::jsonb)
+  ) order by q.id), '[]'::jsonb)
   from public.quizzes q;
 $$;
 
@@ -662,6 +747,8 @@ begin
 
   select count(*) into v_count from public.jugadores where sala_id = s.id;
   if v_count < 1 then raise exception 'SIN_JUGADORES' using errcode = 'P0001'; end if;
+
+  perform app_private.seleccionar_preguntas_de_sala(s.id);
 
   update public.salas
      set estado = 'PREGUNTA',
@@ -908,6 +995,7 @@ alter table public.preguntas_claves enable row level security;
 alter table public.salas enable row level security;
 alter table public.jugadores enable row level security;
 alter table public.respuestas enable row level security;
+alter table public.sala_preguntas enable row level security;
 
 revoke all on all tables in schema public from public, anon, authenticated;
 revoke all on all sequences in schema public from public, anon, authenticated;
