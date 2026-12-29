@@ -113,7 +113,35 @@ await new Promise((r) => setTimeout(r, 8200));
 const despues = await rpc('avanzar_ronda', { p_sala_id: sala.sala_id });
 assert(despues.estado === 'PREGUNTA' && despues.pregunta_idx === 1, 'avanza a la pregunta 2');
 
-console.log('9) expiración de salas LOBBY a las 24 h');
+console.log('9) salir_de_sala elimina al jugador del lobby del Admin');
+const salaSalida = await rpc('crear_sala', { p_quiz_id: quizzes[0].id });
+const jSale = await rpc('unirse_a_sala', { p_codigo: salaSalida.codigo, p_apodo: 'Se Va' });
+const antesSalir = await rpc('obtener_estado', { p_sala_id: salaSalida.sala_id });
+assert(antesSalir.total_jugadores === 1, 'sala con 1 jugador');
+const tokenMalo = await rpc('salir_de_sala', {
+  p_sala_id: salaSalida.sala_id,
+  p_jugador_id: jSale.jugador_id,
+  p_jugador_token: '00000000-0000-0000-0000-000000000000',
+});
+assert(tokenMalo.eliminado === false, 'token inválido no elimina al jugador');
+const salida = await rpc('salir_de_sala', {
+  p_sala_id: salaSalida.sala_id,
+  p_jugador_id: jSale.jugador_id,
+  p_jugador_token: jSale.jugador_token,
+});
+assert(salida.eliminado === true && salida.jugadores_restantes === 0, 'jugador eliminado y quedan 0');
+const despuesSalir = await rpc('obtener_estado', { p_sala_id: salaSalida.sala_id });
+assert(
+  despuesSalir.total_jugadores === 0 && (despuesSalir.jugadores ?? []).length === 0,
+  'el Admin ya no ve al jugador en el lobby',
+);
+assert(Boolean(despuesSalir.vacia_desde_at), 'se inicia la cuenta de 5 min sin jugadores');
+const reintento = await rpc('unirse_a_sala', { p_codigo: salaSalida.codigo, p_apodo: 'Se Va' });
+assert(reintento.reclamado === false, 'puede volver a unirse con el mismo apodo');
+const trasUnir = await rpc('obtener_estado', { p_sala_id: salaSalida.sala_id });
+assert(trasUnir.vacia_desde_at === null, 'al entrar alguien se cancela la cuenta de 5 min');
+
+console.log('10) expiración de salas LOBBY (5 min vacía / 24 h)');
 const salaVieja = await rpc('crear_sala', { p_quiz_id: quizzes[0].id });
 try {
   await rpc('obtener_sala_por_codigo', { p_codigo: salaVieja.codigo });
@@ -121,8 +149,14 @@ try {
 } catch (e) {
   throw new Error(`sala nueva no debería expirar: ${e.message}`);
 }
+const jVacia = await rpc('unirse_a_sala', { p_codigo: salaVieja.codigo, p_apodo: 'Vacio' });
+await rpc('salir_de_sala', {
+  p_sala_id: salaVieja.sala_id,
+  p_jugador_id: jVacia.jugador_id,
+  p_jugador_token: jVacia.jugador_token,
+});
 console.log('  → para probar expiración, ejecutar en DB:');
-console.log(`    update public.salas set creada_at = now() - interval '25 hours' where codigo = '${salaVieja.codigo}';`);
-console.log(`    select public.obtener_sala_por_codigo('${salaVieja.codigo}');`);
+console.log(`    update public.salas set vacia_desde_at = now() - interval '6 minutes' where codigo = '${salaVieja.codigo}';`);
+console.log(`    select public.obtener_sala_por_codigo('${salaVieja.codigo}'); -- debe fallar con SALA_EXPIRADA`);
 
 console.log('\nOK: verificación completa');

@@ -2,6 +2,7 @@
 -- TriviaSCeleste — Schema de Supabase / PostgreSQL (MVP)
 -- Constantes: 20 s por pregunta | Base 500 + Bono 500 | 8 s de RESULTADO
 --             máx. 15 jugadores | 10 preguntas por partida | expiración LOBBY 24 h
+--             o 5 min sin jugadores dentro (el código de ingreso se anula)
 -- Seguridad: tablas bloqueadas para anon/authenticated, acceso solo por RPC
 --            SECURITY DEFINER; correcta_index y admin_token nunca legibles.
 -- Realtime: Broadcast desde triggers al topic 'sala:<sala_id>' (canal privado).
@@ -63,8 +64,28 @@ create table if not exists public.salas (
   resultado_desde_at timestamptz,
   admin_token_hash text not null,
   creada_at timestamptz not null default now(),
-  iniciada_at timestamptz
+  iniciada_at timestamptz,
+  -- Momento desde el que la sala (en LOBBY) está sin jugadores; null si hay alguien.
+  vacia_desde_at timestamptz default now()
 );
+
+-- Migración idempotente para bases ya creadas (solo se ejecuta una vez)
+do $$
+begin
+  if not exists (
+    select 1 from information_schema.columns
+    where table_schema = 'public' and table_name = 'salas' and column_name = 'vacia_desde_at'
+  ) then
+    alter table public.salas add column vacia_desde_at timestamptz default now();
+    -- Salas LOBBY existentes: con jugadores → null; vacías → su fecha de creación
+    update public.salas s
+       set vacia_desde_at = case
+         when exists (select 1 from public.jugadores j where j.sala_id = s.id) then null
+         else s.creada_at
+       end
+     where s.estado = 'LOBBY';
+  end if;
+end $$;
 
 create table if not exists public.jugadores (
   id uuid primary key default gen_random_uuid(),
@@ -164,6 +185,8 @@ language sql stable set search_path = public, extensions, pg_temp as $$
   limit 10;
 $$;
 
+-- Una sala en LOBBY expira si supera las 24 h desde su creación o si lleva
+-- 5 minutos seguidos sin jugadores (su código de ingreso queda anulado).
 create or replace function app_private.expirar_si_corresponde(p_sala_id uuid)
 returns void language plpgsql set search_path = public, extensions, pg_temp as $$
 begin
@@ -171,7 +194,29 @@ begin
      set estado = 'EXPIRADA'
    where id = p_sala_id
      and estado = 'LOBBY'
-     and creada_at + interval '24 hours' < now();
+     and (
+       creada_at + interval '24 hours' < now()
+       or (vacia_desde_at is not null and vacia_desde_at + interval '5 minutes' < now())
+     );
+end;
+$$;
+
+-- Barrido global de salas expiradas (lo ejecuta pg_cron cada minuto).
+create or replace function public.expirar_salas()
+returns int language plpgsql security definer
+set search_path = public, extensions, app_private, pg_temp as $$
+declare
+  v_count int;
+begin
+  update public.salas
+     set estado = 'EXPIRADA'
+   where estado = 'LOBBY'
+     and (
+       creada_at + interval '24 hours' < now()
+       or (vacia_desde_at is not null and vacia_desde_at + interval '5 minutes' < now())
+     );
+  get diagnostics v_count = row_count;
+  return v_count;
 end;
 $$;
 
@@ -315,7 +360,10 @@ begin
     'max_jugadores', 15,
     'total_jugadores', v_total
   )
-  || case when s.estado = 'LOBBY' then jsonb_build_object('jugadores', v_lobby) else '{}'::jsonb end
+  || case when s.estado = 'LOBBY' then jsonb_build_object(
+       'jugadores', v_lobby,
+       'vacia_desde_at', s.vacia_desde_at
+     ) else '{}'::jsonb end
   || case when s.estado in ('PREGUNTA', 'RESULTADO') then jsonb_build_object(
        'pregunta_idx', s.pregunta_actual_idx,
        'total_preguntas', v_total_preguntas,
@@ -365,15 +413,22 @@ create trigger trg_sala_cambio
 create or replace function public.on_jugador_cambio()
 returns trigger language plpgsql security definer
 set search_path = public, extensions, app_private, pg_temp as $$
+declare
+  v_sala_id uuid;
+  v_payload jsonb;
 begin
-  perform app_private.emitir(NEW.sala_id, 'estado', app_private.payload_estado(NEW.sala_id));
+  v_sala_id := case when TG_OP = 'DELETE' then OLD.sala_id else NEW.sala_id end;
+  v_payload := app_private.payload_estado(v_sala_id);
+  if v_payload is not null then
+    perform app_private.emitir(v_sala_id, 'estado', v_payload);
+  end if;
   return null;
 end;
 $$;
 
 drop trigger if exists trg_jugador_cambio on public.jugadores;
 create trigger trg_jugador_cambio
-  after insert or update of puntaje_total on public.jugadores
+  after insert or update of puntaje_total or delete on public.jugadores
   for each row execute function public.on_jugador_cambio();
 
 create or replace function public.on_respuesta_insert()
@@ -430,16 +485,19 @@ end;
 $$;
 
 create or replace function public.obtener_sala_por_codigo(p_codigo text)
-returns jsonb language plpgsql stable security definer
-set search_path = public, extensions, pg_temp as $$
+returns jsonb language plpgsql security definer
+set search_path = public, extensions, app_private, pg_temp as $$
 declare
   s public.salas;
+  v_sala_id uuid;
   v_count int;
 begin
   select * into s from public.salas where codigo = upper(btrim(p_codigo));
   if not found then raise exception 'SALA_NO_ENCONTRADA' using errcode = 'P0001'; end if;
-  if s.estado = 'EXPIRADA'
-     or (s.estado = 'LOBBY' and s.creada_at + interval '24 hours' < now()) then
+  v_sala_id := s.id;
+  perform app_private.expirar_si_corresponde(v_sala_id);
+  select * into s from public.salas where id = v_sala_id;
+  if s.estado = 'EXPIRADA' then
     raise exception 'SALA_EXPIRADA' using errcode = 'P0001';
   end if;
   if s.estado = 'FINAL' then
@@ -459,6 +517,7 @@ returns jsonb language plpgsql security definer
 set search_path = public, extensions, app_private, pg_temp as $$
 declare
   s public.salas;
+  v_sala_id uuid;
   v_apodo text := app_private.limpiar_apodo(p_apodo);
   v_norm text := app_private.normalizar_apodo(p_apodo);
   v_pin text;
@@ -467,11 +526,10 @@ declare
 begin
   select * into s from public.salas where codigo = upper(btrim(p_codigo)) for update;
   if not found then raise exception 'SALA_NO_ENCONTRADA' using errcode = 'P0001'; end if;
+  v_sala_id := s.id;
 
-  perform app_private.expirar_si_corresponde(s.id);
-  if s.estado = 'LOBBY' and s.creada_at + interval '24 hours' < now() then
-    s.estado := 'EXPIRADA';
-  end if;
+  perform app_private.expirar_si_corresponde(v_sala_id);
+  select * into s from public.salas where id = v_sala_id;
   if s.estado = 'EXPIRADA' then raise exception 'SALA_EXPIRADA' using errcode = 'P0001'; end if;
   if s.estado <> 'LOBBY' then raise exception 'PARTIDA_EN_CURSO' using errcode = 'P0001'; end if;
 
@@ -506,6 +564,12 @@ begin
     returning * into v_j;
   end if;
 
+  -- La sala deja de estar vacía: se cancela la cuenta de 5 minutos
+  update public.salas
+     set vacia_desde_at = null
+   where id = v_sala_id
+     and vacia_desde_at is not null;
+
   return jsonb_build_object(
     'jugador_id', v_j.id,
     'jugador_token', v_j.jugador_token,
@@ -516,6 +580,64 @@ begin
     'puntaje_total', v_j.puntaje_total,
     'estado', s.estado,
     'reclamado', (p_pin is not null)
+  );
+end;
+$$;
+
+-- El jugador abandona la sala (botón "Salir"): se elimina de la sala y del
+-- lobby en vivo del Admin. Si era el último en una sala en LOBBY, empieza la
+-- cuenta de 5 minutos para anular el código. Si la ronda está en PREGUNTA, se
+-- re-evalúa el cierre (puede que ya hayan respondido todos los que quedan).
+create or replace function public.salir_de_sala(
+  p_sala_id uuid,
+  p_jugador_id uuid,
+  p_jugador_token uuid
+)
+returns jsonb language plpgsql security definer
+set search_path = public, extensions, app_private, pg_temp as $$
+declare
+  s public.salas;
+  v_j public.jugadores;
+  v_quedan int;
+begin
+  select * into s from public.salas where id = p_sala_id for update;
+  if not found then
+    return jsonb_build_object('eliminado', false);
+  end if;
+
+  select * into v_j
+    from public.jugadores
+   where id = p_jugador_id
+     and sala_id = p_sala_id
+     and jugador_token = p_jugador_token
+     for update;
+  if not found then
+    return jsonb_build_object('eliminado', false);
+  end if;
+
+  -- En FINAL se conserva el resultado histórico (podio/ranking) en la sala.
+  if s.estado in ('FINAL', 'EXPIRADA') then
+    return jsonb_build_object('eliminado', false, 'estado', s.estado);
+  end if;
+
+  delete from public.jugadores where id = v_j.id;
+
+  select count(*) into v_quedan from public.jugadores where sala_id = p_sala_id;
+
+  if v_quedan = 0 and s.estado = 'LOBBY' then
+    update public.salas
+       set vacia_desde_at = now()
+     where id = p_sala_id;
+  end if;
+
+  if s.estado = 'PREGUNTA' then
+    perform public.cerrar_ronda(p_sala_id);
+  end if;
+
+  return jsonb_build_object(
+    'eliminado', true,
+    'jugadores_restantes', v_quedan,
+    'estado', (select estado from public.salas where id = p_sala_id)
   );
 end;
 $$;
@@ -534,6 +656,7 @@ begin
     raise exception 'TOKEN_INVALIDO' using errcode = 'P0001';
   end if;
   perform app_private.expirar_si_corresponde(s.id);
+  select * into s from public.salas where id = p_sala_id;
   if s.estado = 'EXPIRADA' then raise exception 'SALA_EXPIRADA' using errcode = 'P0001'; end if;
   if s.estado <> 'LOBBY' then raise exception 'ESTADO_INVALIDO' using errcode = 'P0001'; end if;
 
@@ -545,7 +668,8 @@ begin
          pregunta_actual_idx = 0,
          inicio_pregunta_at = now(),
          resultado_desde_at = null,
-         iniciada_at = now()
+         iniciada_at = now(),
+         vacia_desde_at = null
    where id = s.id;
 
   return app_private.payload_estado(s.id);
@@ -745,6 +869,9 @@ begin
   select * into s from public.salas where id = p_sala_id for update;
   if not found then raise exception 'SALA_NO_ENCONTRADA' using errcode = 'P0001'; end if;
 
+  perform app_private.expirar_si_corresponde(p_sala_id);
+  select * into s from public.salas where id = p_sala_id;
+
   if s.estado = 'PREGUNTA' then
     select * into v_preg
       from app_private.preguntas_de_sala(p_sala_id)
@@ -759,7 +886,7 @@ begin
     perform public.avanzar_ronda(p_sala_id);
   end if;
 
-  if p_jugador_id is not null and p_jugador_token is not null then
+  if s.estado <> 'EXPIRADA' and p_jugador_id is not null and p_jugador_token is not null then
     update public.jugadores
        set ultima_conexion_at = now()
      where id = p_jugador_id
@@ -791,6 +918,7 @@ grant execute on function public.listar_quizzes() to anon, authenticated;
 grant execute on function public.crear_sala(uuid) to anon, authenticated;
 grant execute on function public.obtener_sala_por_codigo(text) to anon, authenticated;
 grant execute on function public.unirse_a_sala(text, text, text) to anon, authenticated;
+grant execute on function public.salir_de_sala(uuid, uuid, uuid) to anon, authenticated;
 grant execute on function public.iniciar_partida(uuid, text) to anon, authenticated;
 grant execute on function public.enviar_respuesta(uuid, uuid, uuid, int) to anon, authenticated;
 grant execute on function public.cerrar_ronda(uuid) to anon, authenticated;
@@ -807,3 +935,16 @@ create policy "Anon puede escuchar salas"
     extension = 'broadcast'
     and (select realtime.topic()) like 'sala:%'
   );
+
+-- Barrido automático cada minuto si la extensión pg_cron está instalada.
+-- Si no está, la expiración se aplica igualmente en cada RPC que toca la sala.
+do $$
+begin
+  if exists (select 1 from pg_extension where extname = 'pg_cron') then
+    perform cron.schedule(
+      'triviasceleste-expirar-salas',
+      '* * * * *',
+      'select public.expirar_salas();'
+    );
+  end if;
+end $$;

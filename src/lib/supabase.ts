@@ -70,6 +70,12 @@ export const api = {
       estado: string;
       reclamado: boolean;
     }>('unirse_a_sala', { p_codigo: codigo, p_apodo: apodo, p_pin: pin ?? null }),
+  salirDeSala: (salaId: string, jugadorId: string, jugadorToken: string) =>
+    rpc<{ eliminado: boolean; jugadores_restantes?: number; estado?: string }>('salir_de_sala', {
+      p_sala_id: salaId,
+      p_jugador_id: jugadorId,
+      p_jugador_token: jugadorToken,
+    }),
   iniciarPartida: (salaId: string, adminToken: string) =>
     rpc<EstadoSala>('iniciar_partida', {
       p_sala_id: salaId,

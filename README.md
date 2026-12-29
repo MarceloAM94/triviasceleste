@@ -11,7 +11,8 @@ Trivia web multijugador en tiempo real, **100% sobre Sporting Cristal**. SPA est
 - **Cierre de ronda:** al llegar el temporizador a `0` **o** cuando todos responden. `RESULTADO` revela la correcta, el conteo por opción y el ranking acumulado; **avanza automáticamente tras 8 s** (gobernado por la BD).
 - **Cierre final:** podio Top 3 + lista separada del resto de participantes con sus puntajes.
 - **Reconexión:** `localStorage` en el mismo dispositivo y **PIN de 6 dígitos** para reclamar apodo y puntaje desde otro dispositivo sin duplicar apodos.
-- **Expiración:** salas en `LOBBY` sin iniciar expiran a las 24 h (`EXPIRADA`, sin borrar filas).
+- **Salir:** el botón *Salir* del jugador lo elimina de la sala (y del lobby en vivo del Admin) mientras la partida no haya terminado; en `FINAL` se conserva el resultado histórico.
+- **Expiración:** salas en `LOBBY` sin iniciar expiran a las 24 h, y también a los **5 min sin jugadores dentro** (se anula el código de ingreso; estado `EXPIRADA`, sin borrar filas). El Admin ve la cuenta regresiva cuando la sala está vacía.
 - **Anti-trampas:** todas las tablas bloqueadas para `anon` (solo RPC `SECURITY DEFINER`), `correcta_index` oculto hasta `RESULTADO`, `admin_token` y `pin_hash` guardados hasheados, eventos Realtime emitidos desde triggers con payloads sanitizados a un canal privado `sala:<id>`.
 
 ## Puntos de entrada

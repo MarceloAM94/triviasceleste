@@ -130,7 +130,8 @@ export function PlayerView() {
     }
   };
 
-  const salir = () => {
+  const salir = async () => {
+    const actual = sesion;
     storage.guardarJugador(null);
     setSesion(null);
     setRespuestaLocal(null);
@@ -139,6 +140,14 @@ export function PlayerView() {
     setApodo('');
     setPin('');
     setUsarPin(false);
+    if (actual) {
+      try {
+        // Avisa a la BD para desaparecer también de la vista del Admin.
+        await api.salirDeSala(actual.sala_id, actual.jugador_id, actual.jugador_token);
+      } catch {
+        // Si falla la red, el jugador igual queda fuera en este dispositivo.
+      }
+    }
   };
 
   if (!sesion) {
@@ -234,7 +243,25 @@ export function PlayerView() {
           <Emblema size={60} />
           <h2>No pudimos reconectar</h2>
           <p>{error || errorSala || 'La sala ya no está disponible.'}</p>
-          <button className="boton primario" onClick={salir}>
+          <button className="boton primario" onClick={() => void salir()}>
+            Ingresar a otra sala
+          </button>
+        </div>
+      </div>
+    );
+  }
+
+  if (estado.tipo === 'EXPIRADA') {
+    return (
+      <div className="pantalla centrada">
+        <div className="tarjeta">
+          <Emblema size={60} />
+          <h2>Sala expirada</h2>
+          <p>
+            Esta sala quedó sin jugadores por 5 minutos (o superó las 24 h) y su código de
+            ingreso fue anulado.
+          </p>
+          <button className="boton primario" onClick={() => void salir()}>
             Ingresar a otra sala
           </button>
         </div>
@@ -263,7 +290,7 @@ export function PlayerView() {
         </div>
         <div className="barra-acciones">
           <span className="pill">{sesion.apodo}</span>
-          <button className="boton fantasma pequeno" onClick={salir}>
+          <button className="boton fantasma pequeno" onClick={() => void salir()}>
             Salir
           </button>
         </div>
@@ -399,7 +426,7 @@ export function PlayerView() {
               resto={estado.resto ?? []}
               destacarId={sesion.jugador_id}
             />
-            <button className="boton primario grande" onClick={salir}>
+            <button className="boton primario grande" onClick={() => void salir()}>
               Jugar otra vez
             </button>
           </section>

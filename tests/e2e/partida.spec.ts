@@ -110,6 +110,36 @@ test('flujo completo: lobby, inicio sincronizado, respuesta, resultado y avance 
   await ctxJ2.close();
 });
 
+test('pulsar Salir elimina al jugador del lobby en la vista del Admin', async ({ browser }) => {
+  const ctxAdmin = await browser.newContext();
+  const ctxJugador = await browser.newContext();
+  const admin = await ctxAdmin.newPage();
+  const jugador = await ctxJugador.newPage();
+
+  const codigo = await codigoDeSala(admin);
+  await unirse(jugador, codigo, 'Sale del Lobby');
+  await expect(jugador.getByText('¡Todo listo, Sale del Lobby!')).toBeVisible();
+  await expect(admin.locator('.chips-jugadores li')).toHaveCount(1);
+  await expect(admin.locator('.barra-acciones .pill').nth(1)).toContainText('1/15');
+
+  // El Admin ve la cuenta regresiva de 5 min mientras la sala está vacía tras salir
+  await jugador.getByRole('button', { name: 'Salir', exact: true }).click();
+  await expect(jugador.getByRole('button', { name: 'Unirme a la sala' })).toBeVisible();
+  await expect(admin.locator('.chips-jugadores li')).toHaveCount(0);
+  await expect(admin.locator('.barra-acciones .pill').nth(1)).toContainText('0/15');
+  await expect(admin.getByText('Esperando a que se unan los primeros jugadores…')).toBeVisible();
+  await expect(admin.locator('.aviso-vacia')).toContainText('Tiempo restante');
+
+  // Al volver a entrar, la sala deja de estar vacía y puede usar el mismo apodo
+  await unirse(jugador, codigo, 'Sale del Lobby');
+  await expect(jugador.getByText('¡Todo listo, Sale del Lobby!')).toBeVisible();
+  await expect(admin.locator('.chips-jugadores li')).toHaveCount(1);
+  await expect(admin.locator('.aviso-vacia')).toHaveCount(0);
+
+  await ctxAdmin.close();
+  await ctxJugador.close();
+});
+
 test('reclamar identidad con PIN desde otro dispositivo conserva apodo y puntaje', async ({
   browser,
 }) => {

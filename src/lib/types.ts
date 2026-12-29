@@ -22,6 +22,7 @@ export interface EstadoSala {
   max_jugadores: number;
   total_jugadores: number;
   jugadores?: JugadorPublico[];
+  vacia_desde_at?: string | null;
   pregunta_idx?: number;
   total_preguntas?: number;
   pregunta_id?: string;

@@ -390,6 +390,27 @@ select:focus {
   display: inline-block;
 }
 
+.link-union {
+  display: block;
+  max-width: 100%;
+  font-family: ui-monospace, 'Cascadia Mono', Consolas, monospace;
+  font-size: 0.85rem;
+  font-weight: 700;
+  color: var(--celeste-oscuro);
+  background: var(--celeste-palido);
+  padding: 8px 12px;
+  border-radius: 10px;
+  overflow-wrap: anywhere;
+  user-select: all;
+}
+
+.aviso-vacia {
+  color: var(--celeste-oscuro);
+  background: var(--celeste-palido);
+  border-radius: 10px;
+  padding: 8px 12px;
+}
+
 .chips-jugadores {
   list-style: none;
   padding: 0;
@@ -718,27 +739,31 @@ select:focus {
   box-shadow: 0 10px 24px rgba(6, 43, 71, 0.14);
 }
 
-.podio-columna.puesto-1 {
+/* pos 0 = 1.er puesto (oro), pos 1 = 2.º (plata), pos 2 = 3.º (bronce) */
+.podio-columna.puesto-0 {
   min-height: 180px;
   background: linear-gradient(180deg, #ffd75e, #e5a300);
   order: 2;
   color: var(--navy);
 }
 
-.podio-columna.puesto-0 {
+.podio-columna.puesto-1 {
   min-height: 145px;
-  background: linear-gradient(180deg, #c6d8e4, #8ba5b8);
+  background: linear-gradient(180deg, #d7e6f0, #9db7ca);
   order: 1;
+  color: var(--navy);
 }
 
 .podio-columna.puesto-2 {
   min-height: 118px;
-  background: linear-gradient(180deg, #e5a877, #b76e3b);
+  background: linear-gradient(180deg, #c8763a, #8a4a1f);
   order: 3;
+  color: #fff;
 }
 
 .podio-columna.vacio {
   background: #eaf4fa;
+  border: 2px dashed #b9dcef;
   box-shadow: none;
 }
 

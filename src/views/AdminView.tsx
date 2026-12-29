@@ -170,7 +170,10 @@ export function AdminView() {
         <div className="tarjeta">
           <Emblema size={64} />
           <h2>Sala no disponible</h2>
-          <p>{errorSala || 'Esta sala en LOBBY expiró a las 24 h.'}</p>
+          <p>
+            {errorSala ||
+              'Esta sala expiró: estuvo 5 minutos sin jugadores o superó las 24 h sin iniciar, así que su código de ingreso fue anulado. Crea una nueva sala para jugar.'}
+          </p>
           <button className="boton primario" onClick={salir}>
             Crear una nueva sala
           </button>
@@ -233,11 +236,15 @@ export function AdminView() {
                 <QRCodeSVG value={enlace} size={188} bgColor="#ffffff" fgColor="#062B47" />
               </div>
               <p className="ayuda centrada">
-                Escanea el QR o entra en <strong>/jugar</strong> y escribe el código
+                Escanea el QR o abre este enlace en cada jugador:
               </p>
+              <code className="link-union">{enlace}</code>
               <button className="boton secundario pequeno" onClick={() => void copiarEnlace()}>
                 {copiado ? '✓ Enlace copiado' : 'Copiar enlace de ingreso'}
               </button>
+              <p className="ayuda centrada">
+                Cada sala nueva tiene un código distinto: escanea siempre el QR actual.
+              </p>
             </div>
 
             <div className="tarjeta lista-jugadores">
@@ -247,6 +254,12 @@ export function AdminView() {
                   ? 'Esperando a que se unan los primeros jugadores…'
                   : `${estado.total_jugadores} de ${estado.max_jugadores} lugares ocupados`}
               </p>
+              {estado.total_jugadores === 0 && estado.vacia_desde_at && (
+                <p className="ayuda centrada aviso-vacia" role="status">
+                  Si nadie entra en 5 minutos, el código se anula.{' '}
+                  <CuentaVacia desde={estado.vacia_desde_at} />
+                </p>
+              )}
               <ul className="chips-jugadores">
                 {(estado.jugadores ?? []).map((j) => (
                   <li key={j.id}>{j.apodo}</li>
@@ -385,5 +398,23 @@ function CuentaResultado({ desde }: { desde: string | null }) {
     <div className="cuenta-resultado">
       <strong>Siguiente en {Math.ceil(restanteMs / 1000)} s</strong>
     </div>
+  );
+}
+
+function CuentaVacia({ desde }: { desde: string }) {
+  const restanteMs = useRestante(
+    useCallback(
+      () => Math.max(0, Date.parse(desde) + 5 * 60 * 1000 - reloj.ahoraMs()),
+      [desde],
+    ),
+    1000,
+  );
+  const totalSeg = Math.max(0, Math.ceil(restanteMs / 1000));
+  const mm = String(Math.floor(totalSeg / 60)).padStart(2, '0');
+  const ss = String(totalSeg % 60).padStart(2, '0');
+  return (
+    <strong>
+      Tiempo restante: {mm}:{ss}
+    </strong>
   );
 }

@@ -1,6 +1,7 @@
 const MENSAJES: Record<string, string> = {
   SALA_NO_ENCONTRADA: 'No encontramos una sala con ese código. Verifícalo e inténtalo de nuevo.',
-  SALA_EXPIRADA: 'Esta sala expiró (más de 24 h sin iniciar). Pide al Anfitrión crear una nueva.',
+  SALA_EXPIRADA:
+    'Esta sala expiró: estuvo 5 min sin jugadores o superó las 24 h sin iniciar. Pide al Anfitrión crear una nueva.',
   PARTIDA_FINALIZADA: 'La partida ya terminó. No se permite el ingreso de nuevos jugadores.',
   PARTIDA_EN_CURSO: 'La partida ya comenzó. Para recuperar tu identidad usa tu PIN de 6 dígitos.',
   APODO_INVALIDO: 'El apodo debe tener entre 2 y 16 caracteres y solo letras, números y espacios.',

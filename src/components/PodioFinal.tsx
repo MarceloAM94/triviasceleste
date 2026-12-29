@@ -20,7 +20,7 @@ export function PodioFinal({ podio, resto, destacarId }: Props) {
           jugador ? (
             <div
               key={jugador.id}
-              className={`podio-columna puesto-${pos + 1} ${
+              className={`podio-columna puesto-${pos} ${
                 jugador.id === destacarId ? 'es-mio' : ''
               }`}
             >
